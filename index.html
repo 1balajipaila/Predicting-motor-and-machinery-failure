@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoboGuard AI | Predictive Maintenance</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="page">
+
+    <nav class="nav">
+        <div class="brand">
+            <div class="brand-mark">R</div>
+            <div>
+                <strong>RoboGuard AI</strong>
+                <span>Predictive Maintenance</span>
+            </div>
+        </div>
+        <div class="status {{ 'online' if model_ready else 'offline' }}">
+            <span></span>
+            {{ 'MODEL ONLINE' if model_ready else 'MODEL NOT LOADED' }}
+        </div>
+    </nav>
+
+    <section class="hero">
+        <div>
+            <p class="eyebrow">DEEP LEARNING • INDUSTRY 4.0</p>
+            <h1>Predict motor failures <em>before they happen.</em></h1>
+            <p class="hero-text">
+                CNN + BiLSTM + Attention analyzes the latest 100 sensor readings
+                across six robotic motors and produces fault probability,
+                health score, risk level and preventive actions.
+            </p>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-head">
+            <div>
+                <h2>Run a maintenance analysis</h2>
+                <p>Upload a CSV containing at least 100 rows and 18 numeric sensor features.</p>
+            </div>
+            <div class="chip">100 × 18 INPUT</div>
+        </div>
+
+        {% if not model_ready %}
+        <div class="warning">
+            <strong>Model files missing.</strong>
+            Place <code>robot_predictive_maintenance_model.keras</code>,
+            <code>scaler.pkl</code> and <code>threshold.pkl</code> in the
+            <code>models/</code> folder, then restart Flask.
+            {% if model_error %}<small>{{ model_error }}</small>{% endif %}
+        </div>
+        {% endif %}
+
+        <form id="uploadForm">
+            <label class="dropzone" id="dropzone">
+                <input type="file" id="fileInput" name="file" accept=".csv">
+                <div class="upload-icon">↑</div>
+                <h3 id="fileTitle">Drop your sensor CSV here</h3>
+                <p id="fileText">or click to browse</p>
+            </label>
+
+            <button class="primary" type="submit" id="analyzeBtn">
+                Analyze Robot Health
+            </button>
+        </form>
+    </section>
+
+    <section id="results" class="results hidden">
+        <div class="result-top">
+            <div>
+                <p class="eyebrow">ANALYSIS RESULT</p>
+                <h2>Robot motor health</h2>
+            </div>
+            <div id="overallRisk" class="risk-badge">—</div>
+        </div>
+
+        <div id="cards" class="cards"></div>
+    </section>
+
+    <section class="how">
+        <div>
+            <span>01</span>
+            <h3>Sensor data</h3>
+            <p>Position, temperature and voltage from six motors.</p>
+        </div>
+        <div>
+            <span>02</span>
+            <h3>Deep learning</h3>
+            <p>CNN extracts patterns while BiLSTM learns temporal behaviour.</p>
+        </div>
+        <div>
+            <span>03</span>
+            <h3>Preventive action</h3>
+            <p>Risk scoring turns model predictions into maintenance guidance.</p>
+        </div>
+    </section>
+
+    <footer>
+        RoboGuard AI · Academic Predictive Maintenance Project
+    </footer>
+</div>
+
+<script>
+const form = document.getElementById("uploadForm");
+const input = document.getElementById("fileInput");
+const dropzone = document.getElementById("dropzone");
+const fileTitle = document.getElementById("fileTitle");
+const fileText = document.getElementById("fileText");
+const results = document.getElementById("results");
+const cards = document.getElementById("cards");
+const overallRisk = document.getElementById("overallRisk");
+const analyzeBtn = document.getElementById("analyzeBtn");
+
+input.addEventListener("change", () => {
+    if (input.files.length) {
+        fileTitle.textContent = input.files[0].name;
+        fileText.textContent = "CSV selected — ready for analysis";
+        dropzone.classList.add("selected");
+    }
+});
+
+form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    if (!input.files.length) {
+        alert("Please select a CSV file first.");
+        return;
+    }
+
+    const data = new FormData();
+    data.append("file", input.files[0]);
+
+    analyzeBtn.disabled = true;
+    analyzeBtn.textContent = "Analyzing...";
+
+    try {
+        const response = await fetch("/predict", {
+            method: "POST",
+            body: data
+        });
+
+        const json = await response.json();
+
+        if (!json.success) {
+            throw new Error(json.error);
+        }
+
+        renderResults(json);
+
+    } catch (err) {
+        alert(err.message);
+    } finally {
+        analyzeBtn.disabled = false;
+        analyzeBtn.textContent = "Analyze Robot Health";
+    }
+});
+
+function renderResults(data) {
+    results.classList.remove("hidden");
+
+    overallRisk.textContent = "OVERALL: " + data.overall_risk;
+    overallRisk.className = "risk-badge " + data.overall_risk.toLowerCase();
+
+    cards.innerHTML = "";
+
+    data.results.forEach(item => {
+        const card = document.createElement("div");
+        card.className = "motor-card";
+
+        card.innerHTML = `
+            <div class="motor-head">
+                <div class="motor-name">MOTOR ${item.motor}</div>
+                <div class="mini-risk ${item.risk.toLowerCase()}">${item.risk}</div>
+            </div>
+
+            <div class="score-row">
+                <div>
+                    <span class="label">Failure probability</span>
+                    <strong>${item.probability_percent}%</strong>
+                </div>
+                <div class="health">
+                    <span class="label">Health</span>
+                    <strong>${item.health}/100</strong>
+                </div>
+            </div>
+
+            <div class="bar">
+                <div style="width:${item.probability_percent}%"></div>
+            </div>
+
+            <div class="status-line">${item.status}</div>
+            <p class="recommendation">${item.recommendation}</p>
+        `;
+
+        cards.appendChild(card);
+    });
+
+    results.scrollIntoView({behavior: "smooth"});
+}
+</script>
+</body>
+</html>
